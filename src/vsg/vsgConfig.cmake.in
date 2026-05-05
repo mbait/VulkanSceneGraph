@@ -1,11 +1,13 @@
 include(CMakeFindDependencyMacro)
 
-find_package(Vulkan @Vulkan_MIN_VERSION@ REQUIRED)
+# Re-discover Vulkan with the same optional components vsg was built against
+# so that the Vulkan::glslang / Vulkan::SPIRV-Tools imported targets, when
+# available, get re-created for downstream consumers.
+find_package(Vulkan @Vulkan_MIN_VERSION@ REQUIRED
+    OPTIONAL_COMPONENTS glslang SPIRV-Tools)
 find_dependency(Threads)
 @FIND_DEPENDENCY_glslang@
-if (@VSG_SUPPORTS_ShaderOptimizer@)
-    find_dependency(SPIRV-Tools-opt)
-endif()
+@FIND_DEPENDENCY_SPIRV_Tools_opt@
 @FIND_DEPENDENCY_WINDOWING@
 
 include("${CMAKE_CURRENT_LIST_DIR}/vsgTargets.cmake")

@@ -33,35 +33,67 @@ if (VULKAN_SDK)
     set(ENV{VULKAN_SDK} ${VULKAN_SDK})
 endif()
 
-find_package(Vulkan ${Vulkan_MIN_VERSION} REQUIRED)
+# Request optional Vulkan SDK components up front. CMake's FindVulkan (>= 3.24)
+# exposes glslang and SPIRV-Tools as Vulkan::glslang / Vulkan::SPIRV-Tools when
+# the SDK ships them (e.g. the LunarG Vulkan SDK). On systems where glslang and
+# SPIRV-Tools are shipped as separate packages (typical Linux distributions),
+# these components are simply absent and the dependencies are resolved through
+# their standalone CMake configs further down.
+find_package(Vulkan ${Vulkan_MIN_VERSION} REQUIRED
+    OPTIONAL_COMPONENTS glslang SPIRV-Tools)
 
 find_package(Threads REQUIRED)
 
 # Set the instrumentation level to compile into sources
 set(VSG_MAX_INSTRUMENTATION_LEVEL 1 CACHE STRING "Set the instrumentation level to build into the VSG library, 0 for off, 1 coarse grained, 2 medium, 3 fine grained." )
 
-# Enable/disable shader compilation support that pulls in glslang
+# Enable/disable shader compilation support that pulls in glslang.
+#
+# Two discovery paths are supported:
+#   - the Vulkan SDK exposes glslang via Vulkan::glslang (FindVulkan component),
+#   - or a standalone glslang package provides glslang::glslang and friends.
+#
+# glslang::glslang-default-resource-limits (used by ShaderCompiler.cpp via
+# GetDefaultResources()) is only exported by glslang's own CMake config, so
+# even when Vulkan::glslang is available we still try find_package(glslang)
+# to pick up that target. If neither path provides it, ShaderCompiler is
+# disabled with a warning.
 option(VSG_SUPPORTS_ShaderCompiler "Optional shader compiler support" ON)
-if (VSG_SUPPORTS_ShaderCompiler)
 
+set(VSG_glslang_LIBRARIES "")
+set(FIND_DEPENDENCY_glslang "")
+
+if (VSG_SUPPORTS_ShaderCompiler)
     find_package(glslang CONFIG QUIET)
 
-    if (glslang_FOUND)
+    if (TARGET glslang::glslang AND TARGET glslang::glslang-default-resource-limits AND TARGET glslang::SPIRV)
+        # Standalone glslang package: use its targets directly.
+        set(VSG_glslang_LIBRARIES glslang::glslang glslang::glslang-default-resource-limits glslang::SPIRV)
+        set(FIND_DEPENDENCY_glslang "find_package(glslang CONFIG REQUIRED)")
+    elseif (TARGET Vulkan::glslang AND TARGET glslang::glslang-default-resource-limits)
+        # Vulkan SDK provided glslang, plus the resource-limits helper from glslang's config.
+        set(VSG_glslang_LIBRARIES Vulkan::glslang glslang::glslang-default-resource-limits)
         set(FIND_DEPENDENCY_glslang "find_package(glslang CONFIG REQUIRED)")
     else()
-        message(WARNING "glslang not found. ShaderCompile support disabled.")
+        message(WARNING "glslang not found (neither Vulkan::glslang nor glslang::glslang-default-resource-limits is available). ShaderCompile support disabled.")
         set(VSG_SUPPORTS_ShaderCompiler 0)
-        set(FIND_DEPENDENCY_glslang "")
     endif()
-else()
-    set(FIND_DEPENDENCY_glslang "")
 endif()
+
+# SPIRV optimizer. CMake's FindVulkan does not provide SPIRV-Tools-opt (only
+# the SPIRV-Tools assembler), so this always goes through SPIRV-Tools-opt's
+# own CMake config.
+set(VSG_SPIRV_Tools_opt_LIBRARIES "")
+set(FIND_DEPENDENCY_SPIRV_Tools_opt "")
 
 if (VSG_SUPPORTS_ShaderCompiler)
     option(VSG_SUPPORTS_ShaderOptimizer "Optional shader optimizer support" ON)
     if (VSG_SUPPORTS_ShaderOptimizer)
         find_package(SPIRV-Tools-opt CONFIG)
-        if (NOT SPIRV-Tools-opt_FOUND)
+        if (TARGET SPIRV-Tools-opt)
+            set(VSG_SPIRV_Tools_opt_LIBRARIES SPIRV-Tools-opt)
+            set(FIND_DEPENDENCY_SPIRV_Tools_opt "find_package(SPIRV-Tools-opt CONFIG REQUIRED)")
+        else()
             set(VSG_SUPPORTS_ShaderOptimizer OFF)
         endif()
     endif()

@@ -277,11 +277,11 @@ set(LIBRARIES PUBLIC
 )
 
 if (${VSG_SUPPORTS_ShaderCompiler})
-    list(INSERT LIBRARIES 0 PRIVATE glslang::glslang glslang::glslang-default-resource-limits glslang::SPIRV)
+    list(INSERT LIBRARIES 0 PRIVATE ${VSG_glslang_LIBRARIES})
 endif()
 
 if (VSG_SUPPORTS_ShaderOptimizer)
-    list(INSERT LIBRARIES 0 PRIVATE SPIRV-Tools-opt)
+    list(INSERT LIBRARIES 0 PRIVATE ${VSG_SPIRV_Tools_opt_LIBRARIES})
 endif()
 
 # Check for std::atomic
